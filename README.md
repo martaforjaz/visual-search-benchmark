@@ -10,6 +10,21 @@ Compare exact cosine search with approximate candidate retrieval on real Fashion
 
 The 12,000-image approximate index stored about **28.10 MiB** versus **26.37 MiB** for exact search. This estimate adds the float32 vectors, projection matrix and serialized tree for approximate search. It measures storage footprint, excluding process overhead and temporary allocations. Latency is single-threaded local CPU search time and includes projection and reranking where applicable. It excludes image encoding and network time. These figures describe this run on this hardware.
 
+## DINOv2 reranking on Fashion-MNIST
+
+MobileNetV3-Small shortlisted the 50 highest cosine-similarity matches from the 12,000-image gallery. We compared the MobileNet ordering with a second ordering by DINOv2-S cosine similarity, using identical candidates for each of the same 300 held-out queries.
+
+| Ranking | Same-class Precision@10 | End-to-end p95 latency |
+| --- | ---: | ---: |
+| MobileNetV3-Small | 78.17% | 4.15 ms |
+| MobileNetV3-Small + DINOv2-S reranking | **84.37%** | 7.77 ms |
+
+Reranking gained **6.20 percentage points** at a cost of **3.62 ms at p95**. Across 3,000 returned results, 186 more matched the query class. Of the 300 queries, 106 improved, 35 worsened and 159 were unchanged.
+
+Gallery embeddings were precomputed. Timings start with a query image in memory and include preprocessing, query encoding on an RTX 5090, CPU cosine search and final ranking. Each method processed each query three times after warm-up, alternating execution order. The p95 is over 900 individual requests per method. The earlier CPU search-only timings exclude query encoding.
+
+To reproduce, install CUDA-enabled PyTorch and torchvision, the benchmark requirements, and `timm==1.0.29`, then run `python rerank_dinov2.py`. The script downloads the pretrained DINOv2-S weights by default and writes new measurements to `cache/dino-results/`. The saved arrays use method order MobileNet, then MobileNet + DINOv2. [Reference results](dino-results/results.json) · [Per-query measurements](dino-results/measurements.npz) · [DINOv2-S weights](https://huggingface.co/timm/vit_small_patch14_dinov2.lvd142m)
+
 ## Method
 
 ImageNet-pretrained MobileNetV3-Small produces 576-dimensional, L2-normalized pooled features. Exact search ranks by dot product. The approximate method uses a seeded 16-dimensional Gaussian projection and a KD-tree to shortlist candidates, then reranks in the original feature space. Recall@10 measures overlap with exact neighbors, and same-class Precision@10 compares Fashion-MNIST labels. Class agreement is a coarse proxy for usefulness. The hard example in the demo shows how even exact search can retrieve the wrong class.
